@@ -10,7 +10,7 @@ homepage = "https://github.com/savmlang/sajit"
 repository = "https://github.com/savmlang/sajit.git"
 
 [dependencies]
-object = "^0.40"
+object = "^0.41"
 
 [target.'cfg(unix)'.dependencies]
 libc = "^0.2"
