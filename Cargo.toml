@@ -3,7 +3,7 @@ name = "sajit"
 version = "0.0.7"
 edition = "2024"
 license = "Apache-2.0"
-rust-version = "1.97"
+rust-version = "1.98"
 
 description = "Good Enough JIT Code Slab Allocator, Relocator, Linker interface"
 homepage = "https://github.com/savmlang/sajit"
@@ -16,7 +16,7 @@ object = "^0.41"
 libc = "^0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "^0.62", features = [
+windows = { version = "^0.101", features = [
   "Win32_Security",
   "Win32_System_Memory",
   "Win32_System_Threading",
@@ -31,7 +31,7 @@ bindgen = { version = "^0.73", optional = true }
 cc = { version = "^1", optional = true }
 
 [dev-dependencies]
-cranelift = { version = "^0.135", features = ["native"] }
+cranelift = { version = "^0.139", features = ["native"] }
 
 [features]
 llvm = ["dep:cc", "dep:bindgen"]
