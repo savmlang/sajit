@@ -40,7 +40,14 @@ impl COFFRRelocator for X64Relocator {
       let relocation = relocation?;
       let s = match relocation.symbol {
         Resolved::Absolute(dt) => dt as i64,
-        _ => continue,
+        // Safe Overcounting
+        Resolved::Section { .. } => match relocation.typ {
+          IMAGE_REL_AMD64_REL32 => {
+            count += 1;
+            continue;
+          }
+          _ => continue,
+        },
       };
       let p = view.data.rx.addr() as i64 + relocation.position_offset as i64;
 

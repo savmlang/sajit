@@ -16,7 +16,7 @@ use crate::{
     Arch, CoFFRError, Name, Relocation, Resolved, Resultify, SectionIdx, Symbol,
     arch::{arm64::Arm64Relocator, x64::X64Relocator, x86::X86Relocator},
     cache::LinkerTransaction,
-    relocparser,
+    is_tracked_section, relocparser,
   },
   relcar::RELCAR_BASIC,
   transaction::MemoryTransaction,
@@ -54,8 +54,7 @@ where
     let rx_base = memory.get_mut().rxview as *const u8;
     let rx_base_cursor = rx_base.byte_add(memory.get_mut().cursor);
 
-    let neg_offset = (rx_base_cursor.addr()) % KB_64;
-    rx_base_cursor.sub(neg_offset)
+    rx_base_cursor.addr() & !(KB_64 - 1)
   };
 
   let symbolmap = |sectview: &LinkerTransaction, rxview: usize, symbol: Resolved| {
@@ -70,10 +69,11 @@ where
           SectionIdx::RData(id) => id,
         };
 
-        let view = sectview.get(id as _).resultify()?;
+        let sect_id = u32::try_from(id).map_err(|_| CoFFRError::ConvertU32Err)?;
+        let view = sectview.get(sect_id).resultify()?;
 
         sectstart = rxview as u64 + view.cursor as u64;
-        sectidx = id as _;
+        sectidx = u16::try_from(id).map_err(|_| CoFFRError::ConvertU32Err)?;
 
         sectstart + offset
       }
@@ -99,14 +99,10 @@ where
   // Put all "Tracking" sections first!
   for section in file
     .sections()
-    .filter(|x| {
-      x.name_bytes()
-        .map(|x| x.starts_with(b".rdata") || x.starts_with(b".text"))
-        .unwrap_or_default()
-    })
+    .filter(|x| x.name_bytes().is_ok_and(is_tracked_section))
     .map(|x| unsafe {
       let bin = x.uncompressed_data()?;
-      let align = x.align();
+      let align = x.align().max(1);
 
       let rxptr = memory
         .write_fn_iterated::<true, _, _, _, _>(
@@ -122,7 +118,7 @@ where
 
       let mut compressed = CompressedSectionView {
         trampolines: 0,
-        len: bin.len() as _,
+        len: u32::try_from(bin.len()).map_err(|_| CoFFRError::ConvertU32Err)?,
 
         cursor: u32::try_from(cursor).map_err(|_| CoFFRError::ConvertU32Err)?,
         cursor_trampolines: 0,
@@ -159,24 +155,29 @@ where
 
         let cursor = rxptr.addr() - memory.get_mut().rxview.addr();
 
-        (count as u32, cursor as u32)
+        (
+          count,
+          u32::try_from(cursor).map_err(|_| CoFFRError::ConvertU32Err)?,
+        )
       };
 
       compressed.cursor_trampolines = cursor_trampolines;
       compressed.trampolines = trampolines;
 
-      Ok::<_, CoFFRError>((x.index().0 as u32, compressed))
+      Ok::<_, CoFFRError>((
+        u32::try_from(x.index().0).map_err(|_| CoFFRError::ConvertU32Err)?,
+        compressed,
+      ))
     })
   {
     let (key, item) = section?;
     sectview.insert_sorted(key, item);
   }
 
-  for section in file.sections().filter(|x| {
-    x.name_bytes()
-      .map(|x| x.starts_with(b".rdata") || x.starts_with(b".text"))
-      .unwrap_or_default()
-  }) {
+  for section in file
+    .sections()
+    .filter(|x| x.name_bytes().is_ok_and(is_tracked_section))
+  {
     let idx = section.index().0;
     let view = sectview.get(idx as _).resultify()?;
 
@@ -207,7 +208,7 @@ where
       }
     };
 
-    relocator.relocate(imagebase.addr() as _, section)?;
+    relocator.relocate(imagebase as _, section)?;
   }
 
   // Commit to memory so that its not overwritten

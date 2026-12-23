@@ -81,16 +81,12 @@ impl<'a, T: CoffHeader> CoFFR<'a, T> {
   {
     // Validate .bss, .data
     for section in self.file.sections() {
-      let name = section.name()?;
+      let name = section.name_bytes()?;
 
-      match name {
-        ".bss" | ".data" => {
-          assert!(
-            section.compressed_data()?.uncompressed_size == 0,
-            "LinkerError: {name} should be empty"
-          );
+      if is_coff_section(name, b".bss") || is_coff_section(name, b".data") {
+        if section.compressed_data()?.uncompressed_size != 0 {
+          return Err(CoFFRError::NonEmptyDataOrBss);
         }
-        _ => continue,
       }
     }
 
@@ -134,11 +130,7 @@ where
     SymbolSection::Section(id) => {
       let section = file.section_by_index(id)?;
       let name_bytes = section.name_bytes()?;
-      let idx = match name_bytes {
-        b".text" => SectionIdx::Text(id.0),
-        b".rdata" => SectionIdx::RData(id.0),
-        _ => return Err(CoFFRError::SymbolOutsideTextData),
-      };
+      let idx = classify_section(name_bytes, id.0).ok_or(CoFFRError::SymbolOutsideTextData)?;
       Ok(Resolved::Section {
         idx,
         offset: symbol.address(),
@@ -171,11 +163,7 @@ fn relocparser<
       RelocationTarget::Section(idx) => {
         let name = file.section_by_index(idx)?.name_bytes()?;
 
-        let idx = match name {
-          b".text" => SectionIdx::Text(idx.0),
-          b".rdata" => SectionIdx::RData(idx.0),
-          _ => return Err(CoFFRError::RelocsOutsideTextData),
-        };
+        let idx = classify_section(name, idx.0).ok_or(CoFFRError::RelocsOutsideTextData)?;
         Resolved::Section { idx, offset: 0 }
       }
 
@@ -195,12 +183,34 @@ fn relocparser<
   })
 }
 
+#[inline]
+pub(crate) fn is_coff_section(name: &[u8], base: &[u8]) -> bool {
+  name == base || (name.starts_with(base) && name.get(base.len()) == Some(&b'$'))
+}
+
+#[inline]
+pub(crate) fn is_tracked_section(name: &[u8]) -> bool {
+  is_coff_section(name, b".text") || is_coff_section(name, b".rdata")
+}
+
+#[inline]
+pub(crate) fn classify_section(name: &[u8], id: usize) -> Option<SectionIdx> {
+  if is_coff_section(name, b".text") {
+    Some(SectionIdx::Text(id))
+  } else if is_coff_section(name, b".rdata") {
+    Some(SectionIdx::RData(id))
+  } else {
+    None
+  }
+}
+
 #[derive(Debug)]
 pub enum CoFFRError {
   ConvertU32Err,
   OptionNull,
   SymbolOutsideTextData,
   RelocsOutsideTextData,
+  NonEmptyDataOrBss,
   InvalidObject,
   UnderSized,
   UnknownRelocation(RelocationType),

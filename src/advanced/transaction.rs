@@ -12,7 +12,8 @@ pub struct MemoryTransaction<'memory> {
 
   total: usize,
   cursor: usize,
-  writes: usize,
+
+  committed: bool,
 }
 
 impl<'a> MemoryTransaction<'a> {
@@ -20,7 +21,7 @@ impl<'a> MemoryTransaction<'a> {
     Self {
       cursor: memory.cursor,
       memory,
-      writes: 0,
+      committed: false,
       total: total_functions,
     }
   }
@@ -53,15 +54,13 @@ impl<'a> MemoryTransaction<'a> {
         relcar,
       )
     } {
-      WriteFnResult::Executable(ex) => {
-        self.writes += 1;
-        WriteFnResult::Executable(ex)
-      }
+      WriteFnResult::Executable(ex) => WriteFnResult::Executable(ex),
       e => e,
     }
   }
 
-  pub fn commit(self) {
+  pub fn commit(mut self) {
+    self.committed = true;
     self.memory.stored.fetch_add(self.total, Ordering::Relaxed);
 
     // Auto flush it all
@@ -82,8 +81,8 @@ impl<'a> Drop for MemoryTransaction<'a> {
   fn drop(&mut self) {
     self.memory.cursor = self.cursor;
 
-    if self.writes > 0 {
-      self.memory.stored.fetch_sub(self.writes, Ordering::Release);
+    if self.committed {
+      self.memory.stored.fetch_sub(self.total, Ordering::Release);
     }
   }
 }

@@ -16,7 +16,7 @@ use crate::coffr::{
 pub(crate) struct Arm64Relocator;
 const ARM64_TRAMPOLINE_TEMPLATE: [u8; 16] = [
   0x50, 0x00, 0x00, 0x58, // ldr x16, #8
-  0x1F, 0x02, 0x1F, 0xD6, // br  x16
+  0x00, 0x02, 0x1F, 0xD6, // br  x16
   0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // Target (offset 8..16)
 ];
 
@@ -40,7 +40,14 @@ impl COFFRRelocator for Arm64Relocator {
       let relocation = relocation?;
       let s = match relocation.symbol {
         Resolved::Absolute(symb) => symb as i64,
-        _ => continue,
+        // Safe Overcounting
+        Resolved::Section { .. } => match relocation.typ {
+          IMAGE_REL_ARM64_BRANCH26 => {
+            count += 1;
+            continue;
+          }
+          _ => continue,
+        },
       };
       let p = view.data.rx.addr() as i64 + relocation.position_offset as i64;
 
@@ -80,6 +87,8 @@ unsafe fn link(base: u64, section: LinkSection) -> Result<(), CoFFRError> {
   let view = section.view;
 
   let b = base as i64;
+
+  let mut trampoline = 0;
   for relocation in section.reloc {
     let relocation = relocation?;
 
@@ -89,7 +98,6 @@ unsafe fn link(base: u64, section: LinkSection) -> Result<(), CoFFRError> {
 
     let p_rw = unsafe { view.data.rw.add(relocation.position_offset as _) };
 
-    let mut trampoline = 0;
     unsafe {
       match relocation.typ {
         IMAGE_REL_ARM64_ABSOLUTE => continue,
@@ -101,7 +109,8 @@ unsafe fn link(base: u64, section: LinkSection) -> Result<(), CoFFRError> {
         }
 
         IMAGE_REL_ARM64_SECTION => {
-          ptr::write_unaligned(p_rw as *mut u16, s_idx);
+          let a = ptr::read_unaligned(p_rw as *mut u16);
+          ptr::write_unaligned(p_rw as *mut u16, s_idx + a);
         }
 
         IMAGE_REL_ARM64_ADDR32 => {
@@ -196,7 +205,7 @@ unsafe fn link(base: u64, section: LinkSection) -> Result<(), CoFFRError> {
           if page_offset & ((1i64 << scale) - 1) != 0 {
             return Err(CoFFRError::Arm64AlignmentError(
               page_offset as u64,
-              BITS as _,
+              1u64 << scale,
             ));
           }
 
@@ -255,7 +264,7 @@ unsafe fn link(base: u64, section: LinkSection) -> Result<(), CoFFRError> {
 
         IMAGE_REL_ARM64_PAGEBASE_REL21 => {
           let inst = ptr::read_unaligned(p_rw as *mut u32);
-          let a = extract_adr21(inst) << 12;
+          let a = extract_adr21(inst);
 
           let target_page = (s + a) & !0xFFF;
           let cur_page = p & !0xFFF;
