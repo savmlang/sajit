@@ -10,12 +10,7 @@ fn main() {
 fn llvm_config(args: &[&str]) -> String {
   use std::{borrow::Cow, env::var, ffi::OsStr, process::Command};
 
-  let vars = [
-    var("SAJIT_LLVM_PATH"),
-    var("LLVM_SYS_231_PREFIX"),
-    var("LLVM_SYS_221_PREFIX"),
-    var("LLVM_SYS_211_PREFIX"),
-  ];
+  let vars = [var("SAJIT_LLVM_PATH"), var("LLVM_SYS_231_PREFIX")];
 
   let program: Cow<'static, OsStr> = if let Some(Ok(path)) = vars.into_iter().find(|v| v.is_ok()) {
     use std::{env::consts::EXE_SUFFIX, path::PathBuf};
@@ -95,6 +90,7 @@ fn jitlink_llvm() {
     build
       .cpp(true)
       .warnings(false)
+      .prefer_clang_cl_over_msvc(true)
       .std("c++20")
       .file("./jitlinkc++/jitlink.cpp")
       .include("jitlinkc++")
@@ -117,18 +113,18 @@ fn platform_check() {
       any(
         // Windows Group
         all(target_os = "windows", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64")),
-        
+
         // MacOS Group
         all(target_os = "macos", any(target_arch = "x86_64", target_arch = "aarch64")),
-        
+
         // Linux Group
         all(target_os = "linux", any(
-            target_arch = "x86_64", 
-            target_arch = "x86", 
-            target_arch = "aarch64", 
-            target_arch = "arm", 
-            target_arch = "riscv32", 
-            target_arch = "riscv64", 
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "aarch64",
+            target_arch = "arm",
+            target_arch = "riscv32",
+            target_arch = "riscv64",
             target_arch = "loongarch64",
             target_arch = "powerpc64"
         ))

@@ -3,6 +3,6 @@
   "rust-analyzer.cargo.features": ["sajit/llvm"],
   "rust-analyzer.cargo.extraEnv": {
     "LLVM_PATH": "${workspaceFolder}/../llvm/install",
-    "LLVM_SYS_221_PREFIX": "${workspaceFolder}/../llvm/install"
+    "LLVM_SYS_231_PREFIX": "${workspaceFolder}/../llvm/install"
   }
 }
